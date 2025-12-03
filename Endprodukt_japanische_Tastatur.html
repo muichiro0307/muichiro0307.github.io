@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Tastatur</title>
+  <style>
+    html { font-family: sans-serif; }
+    table { border-collapse: separate; border-spacing: 6px; }
+    td { width: 50px; height: 50px; text-align: center; }
+    button.letter {
+      width: 50px; height: 50px;
+      text-align: center; font-weight: bold;
+      font-size: 30px; border: 1px solid #ccc;
+      border-radius: 10px; background:#fafafa; cursor:pointer;
+    }
+    button.special {
+      background:#eef6ff; border-color:#b7d6ff; font-size: 18px;
+    }
+    .empty { width:50px; height:50px; }
+  </style>
+</head>
+<body>
+  <h1>Hiragana</h1>
+  <div id="app">
+    <b>Tipp etwas auf japanisch</b>:
+    <table>
+      <tr v-for="(row, rowIndex) in state.keys" :key="'r'+rowIndex">
+        <td v-for="(letter, colIndex) in row" :key="'c'+colIndex">
+          <!-- Sondertaste unten links -->
+          <button v-if="letter==='__MOD__'" class="letter special" @click="cycleModifier()" :title="'Modifier: '+state.modLabel">
+            {{ state.modLabel }}
+          </button>
+          <!-- Leertaste -->
+          <button v-else-if="letter==='__SPACE__'" class="letter special" @click="addSpace()">␣</button>
+          <!-- normale Taste -->
+          <button v-else-if="letter!==''" class="letter" @click="chooseKey(letter, rowIndex, colIndex)">
+            {{letter}}
+          </button>
+          <!-- Leerfeld -->
+          <div v-else class="empty"></div>
+        </td>
+      </tr>
+    </table>
+
+    <button @click="toggleMode()">Hiragana ↔️ Katakana</button>
+    <p>Text: {{state.text}} <button @click="clearText()">x</button></p>
+  </div>
+
+  <script type="module">
+    import { createApp, reactive } from "https://unpkg.com/vue@3/dist/vue.esm-browser.js";
+
+    function setup() {
+      const state = reactive({
+        keys: [
+          ["", "", "", "", ""],
+          ["", "", "", "", ""],
+          ["", "", "", "", ""],
+          ["", "", "", "", ""],
+          ["", "", "", "", ""],
+        ],
+        first_click: true,
+        text: "",
+        mode: "hiragana",
+        modifierIndex: -1,
+        modifierOrder: ["dakuten", "handakuten", "small", "long"],
+        modLabel: "—",
+      });
+
+      const secondaryMap = {
+        hiragana: {
+          "あ": ["あ","い","う","え","お"],
+          "か": ["か","き","く","け","こ"],
+          "さ": ["さ","し","す","せ","そ"],
+          "た": ["た","ち","つ","て","と"],
+          "な": ["な","に","ぬ","ね","の"],
+          "は": ["は","ひ","ふ","へ","ほ"],
+          "ま": ["ま","み","む","め","も"],
+          "や": ["や","","ゆ","","よ"],
+          "ら": ["ら","り","る","れ","ろ"],
+          "わ": ["わ","を","ん","-",""],
+        },
+        katakana: {
+          "ア": ["ア","イ","ウ","エ","オ"],
+          "カ": ["カ","キ","ク","ケ","コ"],
+          "サ": ["サ","シ","ス","セ","ソ"],
+          "タ": ["タ","チ","ツ","テ","ト"],
+          "ナ": ["ナ","ニ","ヌ","ネ","ノ"],
+          "ハ": ["ハ","ヒ","フ","ヘ","ホ"],
+          "マ": ["マ","ミ","ム","メ","モ"],
+          "ヤ": ["ヤ","","ユ","","ヨ"],
+          "ラ": ["ラ","リ","ル","レ","ロ"],
+          "ワ": ["ワ","ヲ","ン","ー",""],
+        }
+      };
+
+      const dakutenH = { か:"が",き:"ぎ",く:"ぐ",け:"げ",こ:"ご", さ:"ざ",し:"じ",す:"ず",せ:"ぜ",そ:"ぞ", た:"だ",ち:"ぢ",つ:"づ",て:"で",と:"ど", は:"ば",ひ:"び",ふ:"ぶ",へ:"べ",ほ:"ぼ" };
+      const handakutenH = { は:"ぱ",ひ:"ぴ",ふ:"ぷ",へ:"ぺ",ほ:"ぽ" };
+      const smallH = { あ:"ぁ",い:"ぃ",う:"ぅ",え:"ぇ",お:"ぉ", や:"ゃ",ゆ:"ゅ",よ:"ょ", つ:"っ", わ:"ゎ" };
+
+      const dakutenK = { カ:"ガ",キ:"ギ",ク:"グ",ケ:"ゲ",コ:"ゴ", サ:"ザ",シ:"ジ",ス:"ズ",セ:"ゼ",ソ:"ゾ", タ:"ダ",チ:"ヂ",ツ:"ヅ",テ:"デ",ト:"ド", ハ:"バ",ヒ:"ビ",フ:"ブ",ヘ:"ベ",ホ:"ボ" };
+      const handakutenK = { ハ:"パ",ヒ:"ピ",フ:"プ",ヘ:"ペ",ホ:"ポ" };
+      const smallK = { ア:"ァ",イ:"ィ",ウ:"ゥ",エ:"ェ",オ:"ォ", ヤ:"ャ",ユ:"ュ",ヨ:"ョ", ツ:"ッ", ワ:"ヮ" };
+
+      function currentMaps() {
+        if (state.mode === "hiragana") return { dakuten:dakutenH, handakuten:handakutenH, small:smallH };
+        return { dakuten:dakutenK, handakuten:handakutenK, small:smallK };
+      }
+
+      function updateModLabel() {
+        const labels = ["゛","゜","小","ー"];
+        state.modLabel = state.modifierIndex === -1 ? "—" : labels[state.modifierIndex];
+      }
+
+      function cycleModifier() {
+        state.modifierIndex = (state.modifierIndex + 1) % (state.modifierOrder.length + 1);
+        if (state.modifierIndex === state.modifierOrder.length) state.modifierIndex = -1;
+        updateModLabel();
+      }
+
+      function resetKeyboard() {
+        if (state.mode === "hiragana") {
+          state.keys = [
+            ["", "", "", "", ""],
+            ["", "あ", "か", "さ", ""],
+            ["", "た", "な", "は", ""],
+            ["", "ま", "や", "ら", ""],
+            ["__MOD__", "", "わ", "", "__SPACE__"], 
+          ];
+        } else {
+          state.keys = [
+            ["", "", "", "", ""],
+            ["", "ア", "カ", "サ", ""],
+            ["", "タ", "ナ", "ハ", ""],
+            ["", "マ", "ヤ", "ラ", ""],
+            ["__MOD__", "", "ワ", "", "__SPACE__"], // Leertaste
+          ];
+        }
+      }
+
+      function toggleMode() {
+        state.mode = state.mode === "hiragana" ? "katakana" : "hiragana";
+        resetKeyboard();
+      }
+
+      resetKeyboard();
+      updateModLabel();
+
+      function chooseKey(letter, row, col) {
+        if (letter === "__MOD__") {
+          cycleModifier();
+          return;
+        }
+        if (letter === "__SPACE__") {
+          addSpace();
+          return;
+        }
+        if (state.first_click) {
+          const variants = secondaryMap[state.mode][letter];
+          if (!variants) return;
+          for (let r=0; r<state.keys.length; r++) {
+            for (let c=0; c<state.keys[r].length; c++) state.keys[r][c] = "";
+          }
+          state.keys[row][col] = variants[0];
+          if (state.keys[row - 1]) state.keys[row - 1][col] = variants[2];
+          if (state.keys[row + 1]) state.keys[row + 1][col] = variants[4];
+          if (state.keys[row][col - 1] !== undefined) state.keys[row][col - 1] = variants[1];
+          if (state.keys[row][col + 1] !== undefined) state.keys[row][col + 1] = variants[3];
+          state.first_click = false;
+        } else {
+          print(letter);
+          resetKeyboard();
+          state.first_click = true;
+        }
+      }
+
+      function applyModifier(letter) {
+        if (state.modifierIndex === -1) return letter;
+        const kind = state.modifierOrder[state.modifierIndex];
+        const maps = currentMaps();
+        if (kind === "dakuten" && maps.dakuten[letter]) {
+          letter = maps.dakuten[letter];
+        } else if (kind === "handakuten" && maps.handakuten[letter]) {
+          letter = maps.handakuten[letter];
+        } else if (kind === "small" && maps.small[letter]) {
+          letter = maps.small[letter];
+        } else if (kind === "long") {
+          letter = letter + "ー";
+        }
+        state.modifierIndex = -1;
+        updateModLabel();
+        return letter;
+      }
+
+      function print(letter) {
+        const out = applyModifier(letter);
+        state.text += out;
+      }
+
+      function clearText() {
+        state.text = "";
+      }
+
+      function addSpace() {
+        state.text += " ";
+      }
+
+      return { state, chooseKey, print, clearText, toggleMode, cycleModifier, addSpace };
+    }
+
+    const app = createApp({ setup });
+    app.mount("#app");
+  </script>
+</body>
+</html>
